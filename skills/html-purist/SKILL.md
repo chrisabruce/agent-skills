@@ -1,6 +1,12 @@
 ---
 name: html-purist
-description: Enforces strict separation of HTML (structure/data) and CSS (visual design). Zero inline styles, semantic-only markup, CSS variables for design systems, CSS-first animations, minimal JavaScript, Datastar/htmx hypermedia over SPAs, SSR + SSE, JSON-LD for SEO/AI agents. HTML is a data document. CSS is visual design. JavaScript is a last resort.
+description: >
+  Enforce strict separation of HTML (structure/data) and CSS (visual design) when writing
+  or reviewing web markup. Use this skill when generating HTML, CSS, or JavaScript for any
+  web page, component, or template — even if not explicitly asked for semantic markup. Covers
+  zero inline styles, semantic-only elements, CSS custom properties, CSS-first animations,
+  minimal JavaScript, Datastar/htmx hypermedia over SPAs, SSR + SSE, and JSON-LD for
+  SEO/AI agents.
 metadata:
   author: chrisabruce
   version: "1.0.0"
