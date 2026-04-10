@@ -10,6 +10,7 @@ These represent how I build things — opinionated standards I've developed thro
 |---|---|
 | [html-purist](skills/html-purist/) | Strict HTML/CSS separation. Semantic markup, CSS-first design, minimal JS, hypermedia over SPAs, SSR + SSE, JSON-LD for SEO/AI agents. |
 | [rust-saas](skills/rust-saas/) | High-performance self-hosted Rust SaaS. Axum + SurrealDB v3 + Askama + Datastar, SSR-first, JWT auth, graph-first data, security-first, minimal CSS/JS, Docker-optimized. |
+| [rust-refactor-pro](skills/rust-refactor-pro/) | Refactor Rust into clean, idiomatic, modern code. Pragmatic Programmer principles (DRY, orthogonality, ETC), Tokio best practices, comprehensive rustdoc, never reinvents the wheel. |
 
 ## Install
 
