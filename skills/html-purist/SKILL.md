@@ -9,7 +9,7 @@ description: >
   SEO/AI agents.
 metadata:
   author: chrisabruce
-  version: "1.0.0"
+  version: "1.1.0"
   category: web-development
 license: MIT
 ---
@@ -104,11 +104,12 @@ Every page you produce should be fully readable, navigable, and meaningful with 
 - JavaScript is the **last resort**, not the first tool
 - If it can be done with HTML + CSS, do it with HTML + CSS:
   - Dropdowns/accordions: use `<details>`/`<summary>`
-  - Modals: use `<dialog>` with `::backdrop`
+  - Modals: use `<dialog>` with `::backdrop`, opened and closed by buttons with invoker commands: `<button commandfor="confirm" command="show-modal">` / `command="close"` (Baseline since December 2025, no JS)
+  - Menus, pickers, toasts, non-modal overlays: use the `popover` attribute with `popovertarget` or `commandfor … command="toggle-popover"` (Baseline 2024)
   - Tooltips: use CSS `:hover`/`:focus-within` + `[data-tooltip]`
   - Tab panels: use CSS `:target` or radio-button hack where viable
   - Form validation: use HTML5 constraint validation (`required`, `pattern`, `min`, `max`, `type`)
-  - Scroll animations: use `@keyframes` with `animation-timeline: scroll()`
+  - Scroll animations: use `@keyframes` with `animation-timeline: scroll()` / `view()` as progressive enhancement (check current browser support; the page must work without it)
   - Smooth scroll: use `scroll-behavior: smooth` in CSS
   - Carousels: use CSS scroll-snap
 
@@ -122,18 +123,40 @@ Every page you produce should be fully readable, navigable, and meaningful with 
 - No SPA frameworks (React, Vue, Angular, Svelte) unless there is an extraordinary reason
 
 ### Interactivity Architecture (Datastar/Hypermedia Style)
+
+Datastar v1 syntax (current release v1.0.5). Attribute keys follow a colon, modifiers follow `__`, and actions start with `@`. Older forms such as `data-on-click`, `data-on-load`, `$$get()`, and the `datastar-merge-fragments` event no longer exist; never emit them.
+
 ```html
-<!-- Server sends HTML, Datastar swaps it in -->
-<div data-on-click="$$get('/api/profile/123')" data-target="#profile-detail">
-  View Profile
-</div>
-<div id="profile-detail" data-on-load="$$get('/api/profile/recent')">
-  <!-- Server-rendered HTML appears here -->
-</div>
+<!-- Load on page init, then poll every 5 s -->
+<section id="notifications" data-init="@get('/partials/notifications')"
+         data-on-interval__duration.5s="@get('/partials/notifications')"></section>
+
+<!-- Click: the server answers with an SSE `datastar-patch-elements` event that
+     morphs the element whose id matches (#profile-detail) -->
+<button data-on:click="@get('/profiles/123')">View profile</button>
+<article id="profile-detail"></article>
+
+<!-- Forms: data-on:submit prevents the default submit; contentType 'form'
+     sends the form fields, not signals. action/method keep it working without JS. -->
+<form action="/resources" method="post"
+      data-on:submit="@post('/resources', {contentType: 'form'})"
+      data-indicator:saving>
+  <label for="name">Name</label>
+  <input id="name" name="name" required>
+  <button type="submit" data-attr:disabled="$saving">Save</button>
+</form>
+
+<!-- Confirm before a destructive action -->
+<button data-on:click="confirm('Delete this project?') && @delete('/projects/42')">Delete</button>
 ```
-- All interactivity is **server-driven**: the server decides what HTML to return
-- Use SSE (`EventSource`) for live updates (notifications, feeds, real-time data)
-- Progressive enhancement: the page works without JS, Datastar/htmx enhances it
+
+- Load Datastar from a pinned, self-hosted copy (the Datastar docs recommend hosting it yourself): download `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js` into your static assets and load it with `<script type="module" src="/static/datastar.js">`. If you must use the CDN, pin the version in the URL and add SRI. Never use the npm `@starfederation/datastar` package; it is stuck on a 2025 beta.
+- All interactivity is **server-driven**: the server decides what HTML to return, via SSE `datastar-patch-elements` (HTML) and `datastar-patch-signals` (state) events
+- Signals starting with `_` stay client-side; everything else is sent with each request, so never put secrets in signals
+- **CSP**: by default Datastar needs `script-src 'self' 'unsafe-eval'`. To avoid `unsafe-eval`, use CSP mode (v1.0.3+): put a per-request nonce on `<html data-nonce="…">` and send `script-src 'self' 'nonce-…'`. Either way, keep expressions static and pass user data through signals or server-rendered, escaped HTML.
+- Use SSE for live updates (notifications, feeds, real-time data)
+- Progressive enhancement: the page works without JS, Datastar enhances it
+- Full reference for agents: `https://data-star.dev/docs.md` (the whole Datastar docs site as one Markdown file)
 
 ## Performance Requirements
 - First Contentful Paint must be fast — no JS-blocking render

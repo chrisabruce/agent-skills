@@ -1,5 +1,13 @@
 # Templates and CSS
 
+## Askama 0.16
+
+- `askama = "0.16"` + `askama_web = { version = "0.16", features = ["axum-0.8"] }`. The old `askama_axum` crate is deprecated.
+- Full pages: `#[derive(Template, WebTemplate)]` and return the struct from the handler (served as `text/html; charset=utf-8`).
+- Fragments for Datastar: `#[derive(Template)]` and call `.render()?` (returns `askama::Result<String>`).
+- Templates live in `templates/` by default; to keep them under `src/templates/`, add an `askama.toml` with `[general]` / `dirs = ["src/templates"]`.
+- `RecordId` has no `Display` in the v4 SDK, so `{{ resource.id }}` won't compile. Give view structs a ready-made string (e.g. `key: String` from the id's key, or `id.to_sql()`).
+
 ## Base Template with Open Graph
 
 Every page must include OG tags for link unfurling via Askama template inheritance:
@@ -34,8 +42,8 @@ Every page must include OG tags for link unfurling via Askama template inheritan
 <body>
     {% block body %}{% endblock %}
 
-    <!-- Datastar — the only JS dependency -->
-    <script type="module" src="https://cdn.jsdelivr.net/npm/@starfederation/datastar"></script>
+    <!-- Datastar v1.0.5, self-hosted — the only JS dependency (see datastar-patterns.md) -->
+    <script type="module" src="/static/js/datastar.js"></script>
 </body>
 </html>
 ```
@@ -133,6 +141,8 @@ pub enum AppError {
     Validation(String),
     #[error(transparent)]
     Database(#[from] surrealdb::Error),
+    #[error(transparent)]
+    Template(#[from] askama::Error),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }

@@ -1,6 +1,19 @@
 ---
 name: rust-refactor-pro
-description: Expert Rust code refactoring skill. Transforms any Rust code into clean, elegant, idiomatic Rust following The Pragmatic Programmer principles (DRY, orthogonality, ETC, etc.), modern async/Tokio best practices (minimal locks, no blocking awaits), comprehensive rustdoc for self-teaching codebases, and never reinventing the wheel from std or popular crates. Use when the user asks to refactor, clean up, improve, or modernize Rust code, modules, or crates. Trigger phrases: "refactor this Rust", "make this idiomatic", "improve this code", "add rustdocs", "Tokio best practices", "clean Rust".
+description: >
+  Expert Rust code refactoring skill. Transforms any Rust code into clean, elegant,
+  idiomatic Rust following The Pragmatic Programmer principles (DRY, orthogonality, ETC,
+  etc.), modern async/Tokio best practices (minimal locks, no blocking awaits),
+  comprehensive rustdoc for self-teaching codebases, and never reinventing the wheel from
+  std or popular crates. Use when the user asks to refactor, clean up, improve, or
+  modernize Rust code, modules, or crates. Trigger phrases: "refactor this Rust", "make
+  this idiomatic", "improve this code", "add rustdocs", "Tokio best practices", "clean
+  Rust".
+license: MIT
+metadata:
+  author: chrisabruce
+  version: "1.1.0"
+  category: rust-development
 ---
 
 # RustRefactorPro
@@ -24,17 +37,24 @@ Strictly apply these principles (ignore premature optimization):
 Be pragmatic: choose "good enough" that is clean and maintainable over over-engineered solutions.
 
 ## 2. Idiomatic, Modern Rust
-- Target the latest stable Rust edition (2024 or newer).
+- Target edition 2024 on the latest stable toolchain (Rust 1.100 as of November 2026). Set `rust-version` in `Cargo.toml` when publishing a library.
 - Follow official Rust API Guidelines and enforce `rustfmt` + `clippy --all-targets -- -D warnings`.
+- Use the modern language and `std` features instead of older workarounds:
+  - **let chains** (`if let Some(x) = a && x > 0 { … }`, stable since 1.88 on edition 2024) instead of nested `if let`.
+  - **`std::sync::LazyLock` / `OnceLock`** instead of `lazy_static!` or `once_cell`.
+  - **`async fn` in traits** (1.75) instead of `#[async_trait]`, unless you need `dyn Trait`.
+  - **async closures** (`async || { … }`, 1.85) instead of closures returning `async move` blocks.
+  - **`#[expect(lint, reason = "…")]`** (1.81) instead of `#[allow]`, so the suppression fails once it's no longer needed.
+  - **`Option::is_none_or`** (1.82), `is_some_and`, `Iterator::map_while`, `slice::chunk_by`, and similar small helpers before writing your own.
 - Prefer iterators, `?` operator, functional style, strong typing (newtypes, state-machine enums), and proper error handling (`thiserror` + `anyhow`/`eyre` as appropriate).
 - **Never reinvent the wheel**: Before adding any utility function, check `std` first, then mature crates (`itertools`, `tracing`, `futures`, `uuid`, `time`, `url`, etc.). Suggest adding a well-maintained dependency with exact `Cargo.toml` snippet if it reduces code and improves quality.
 
 ## 3. Async & Tokio Best Practices
 - Use `#[tokio::main]` / `#[tokio::test]` with appropriate runtime config.
-- Prefer single-threaded runtime unless parallelism is required.
+- Pick the runtime deliberately: the default multi-thread runtime for servers (Axum and friends), `flavor = "current_thread"` for CLIs, tests, and embedded or WASM targets.
 - **Never block the async executor** — use `tokio::task::spawn_blocking` for CPU-bound or sync I/O work.
 - **Minimize synchronization**: Prefer message passing (`mpsc`, `broadcast`, `watch`) and actor patterns over shared mutable state.
-- Use `Arc<tokio::sync::Mutex<…>>` or `RwLock` **only** when truly necessary, and never hold guards across `.await`.
+- Use shared locks **only** when truly necessary. For short critical sections that never cross an `.await`, a `std::sync::Mutex` is correct and faster (Tokio's own docs recommend it). Reach for `tokio::sync::Mutex` only when a guard must be held across `.await`, and treat that as a design smell to revisit.
 - Keep locks short-lived and low-contention. Redesign to avoid them when possible.
 - Ensure spawned futures are `Send + 'static` (unless using `LocalSet`).
 - Use the `tracing` crate for observability.
@@ -48,7 +68,7 @@ Requirements:
 - Include `# Examples` with runnable doctests where helpful.
 - Use sections: `# Panics`, `# Errors`, `# Safety` as needed.
 - Module-level `//!` docs must describe overall architecture and data flow.
-- Enable `#![warn(missing_docs)]` (and `#![forbid(unsafe_code)]` unless justified).
+- Enable `#![warn(missing_docs)]` (and `#![forbid(unsafe_code)]` unless justified). In a binary crate `missing_docs` only checks items that are reachable from outside the crate, so it catches very little. Document private items by hand anyway, or turn on `clippy::missing_docs_in_private_items` for the modules that matter.
 
 The documentation should serve as the primary reference manual for the codebase.
 

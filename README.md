@@ -9,8 +9,11 @@ These represent how I build things — opinionated standards I've developed thro
 | Skill | What It Enforces |
 |---|---|
 | [html-purist](skills/html-purist/) | Strict HTML/CSS separation. Semantic markup, CSS-first design, minimal JS, hypermedia over SPAs, SSR + SSE, JSON-LD for SEO/AI agents. |
-| [rust-saas](skills/rust-saas/) | High-performance self-hosted Rust SaaS. Axum + SurrealDB v3 + Askama + Datastar, SSR-first, JWT auth, graph-first data, security-first, minimal CSS/JS, Docker-optimized. |
+| [rust-saas](skills/rust-saas/) | High-performance self-hosted Rust SaaS. Axum + SurrealDB v4 + Askama + Datastar v1, SSR-first, JWT auth, graph-first data, security-first, minimal CSS/JS, Docker-optimized. |
 | [rust-refactor-pro](skills/rust-refactor-pro/) | Refactor Rust into clean, idiomatic, modern code. Pragmatic Programmer principles (DRY, orthogonality, ETC), Tokio best practices, comprehensive rustdoc, never reinvents the wheel. |
+| [ats-resume-optimizer-2026](skills/ats-resume-optimizer-2026/) | ATS-friendly resumes built from your own words, humanized, with age-bias safeguards for senior professionals. Delivers a clean single-column PDF. |
+
+Last verified **2026-11-30** against Rust 1.100, axum 0.8, SurrealDB 4.0.1 (server and SDK), Askama 0.16, and Datastar v1.0.5. The Rust and SurrealQL snippets in `rust-saas` were compiled and run against those versions.
 
 ## Install
 

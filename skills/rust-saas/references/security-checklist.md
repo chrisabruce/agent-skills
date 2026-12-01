@@ -30,10 +30,13 @@ Run this checklist **after every code change**. Flag and fix any violation befor
 - [ ] `.env` is in `.gitignore`
 - [ ] Secrets are loaded from environment variables, never hardcoded
 - [ ] CORS is configured restrictively — not `*` in production
-- [ ] Rate limiting is applied to auth endpoints
+- [ ] Rate limiting is applied to auth endpoints (`tower_governor`, served with `into_make_service_with_connect_info::<SocketAddr>()`)
+- [ ] `jsonwebtoken` has a crypto backend feature enabled (`rust_crypto` or `aws_lc_rs`) and a test round-trips a token — without one it panics at runtime
 
 ## HTTP Headers
 - [ ] `X-Content-Type-Options: nosniff`
 - [ ] `X-Frame-Options: DENY` (or `SAMEORIGIN` if iframes needed)
 - [ ] `Strict-Transport-Security` in production
-- [ ] `Content-Security-Policy` set appropriately (allow Datastar CDN)
+- [ ] `Content-Security-Policy` set appropriately: Datastar self-hosted, so `script-src 'self' 'unsafe-eval'`, or Datastar CSP mode (`<html data-nonce>` + `script-src 'self' 'nonce-…'`) to drop `'unsafe-eval'`
+- [ ] No Datastar expression is built from user input; user data travels in signals or escaped HTML
+- [ ] No secrets in Datastar signals (everything not prefixed `_` is sent with each request)

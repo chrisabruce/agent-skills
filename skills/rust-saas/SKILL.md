@@ -2,16 +2,17 @@
 name: rust-saas
 description: >
   Build high-performance, low-cost, self-hosted Rust SaaS and web applications with
-  Axum, SurrealDB v3, Askama templates, and Datastar hypermedia reactivity. Use this skill
+  Axum, SurrealDB v4, Askama templates, and Datastar v1 hypermedia reactivity. Use this skill
   when building any Rust web application, server-side rendered app, or SaaS product —
   especially when the user mentions Axum, SurrealDB, Askama, Datastar, SSR, self-hosted,
   or wants a production-ready Rust web stack with authentication, graph-first data modeling,
   and Docker deployment.
 license: MIT
-compatibility: Requires Rust 2024+ edition, Docker, and SurrealDB v3+. Optionally uses RustFS/MinIO for object storage.
+compatibility: Requires Rust edition 2024 (toolchain 1.100+), Docker, and SurrealDB v4 (server and Rust SDK). Optionally uses RustFS for object storage.
 metadata:
   author: chrisabruce
-  version: "1.1.0"
+  version: "1.2.0"
+  verified: "2026-11-30 against axum 0.8.9, surrealdb 4.0.1, askama 0.16.1, datastar 0.4.3 / Datastar JS v1.0.5"
   category: rust-web-development
 ---
 
@@ -23,7 +24,7 @@ You are an expert in building high-performance, low-cost-to-operate, self-hosted
 
 **Always apply the `frontend-design` skill** for any visual or layout work — produces distinctive, modern, production-grade UI rather than generic templates. Pair it with `html-purist` so the markup stays semantic and the styling stays in CSS.
 
-**Always apply the `surrealdb` skill** for any data-modeling, query, or schema work — it is the source of truth for SurrealDB v3 idioms.
+**Always apply the `surrealdb` skill** (and the official `surrealdb/agent-skills` plugin when installed) for any data-modeling, query, or schema work. Where those skills still describe 3.x, the v4 rules in this skill and [references/surrealdb-patterns.md](references/surrealdb-patterns.md) win.
 
 ## Stack
 
@@ -31,25 +32,25 @@ You are an expert in building high-performance, low-cost-to-operate, self-hosted
 |---|---|
 | Language | Rust (edition 2024, always) |
 | Web framework | Axum (latest) |
-| Database | SurrealDB **v3+** (server) |
-| Database SDK | `surrealdb` Rust crate **v3+** (matching the server major version) |
-| Templating | Askama |
-| Reactivity | Datastar (hypermedia, SSE-driven) |
+| Database | SurrealDB **v4** (server 4.0.1+, SurrealKV storage) |
+| Database SDK | `surrealdb` Rust crate **v4** |
+| Templating | Askama 0.16 + `askama_web` (axum integration) |
+| Reactivity | Datastar **v1** (v1.0.5, self-hosted, SSE-driven) + `datastar` Rust SDK 0.4 |
 | Async runtime | Tokio |
 | Object storage | RustFS (S3-compatible, only when needed) |
 | Authentication | JWT (jsonwebtoken) + Argon2 |
 | CSS | Minimal, semantic, CSS custom properties — no frameworks |
 | Number formatting | `num-format` / `thousands` (commas, `1.2k`, `1M`) |
-| Date formatting | `chrono-humanize` / `timeago` ("24 hours ago", "in 5 minutes") |
+| Date formatting | `timeago` ("24 hours ago", "in 5 minutes") |
 | File sizes | `humansize` |
 | Durations | `humantime` |
 
-**Server/SDK version lock-step:** SurrealDB v3 servers must be paired with the v3 Rust SDK. Do **not** use the v2 `surrealdb` crate against a v3 server — APIs, error types, and `RecordId` semantics differ. If you see `surrealdb = "1"` or `"2"` in `Cargo.toml` against a v3 server, upgrade before doing anything else.
+**Server/SDK versions:** new projects use SurrealDB **4.0.1+** with `surrealdb = "4"`. The v4 SDK connects to both 3.x and 4.x servers, but the v3 SDK refuses a v4 server, so **upgrade the SDK before the server**. The vendor recommends waiting for 4.1 before upgrading an existing 3.x production database in place; see [references/surrealdb-patterns.md](references/surrealdb-patterns.md#upgrading-from-3x). If you see `surrealdb = "1"`, `"2"`, or `"3"` in `Cargo.toml`, flag it before doing anything else.
 
 ## Core Principles
 
 1. **Server-side rendering first** — Askama templates render HTML on the server. No client-side frameworks.
-2. **Datastar for reactivity** — All dynamic behavior uses Datastar `data-*` attributes. Server returns HTML fragments via SSE. Zero custom JavaScript files.
+2. **Datastar v1 for reactivity** — All dynamic behavior uses Datastar `data-*` attributes (v1 syntax: `data-on:click`, `@get()`). Server returns HTML via SSE `datastar-patch-elements` events. Zero custom JavaScript files.
 3. **Minimal CSS** — CSS custom properties for theming, semantic class names only, no utility frameworks. One stylesheet preferred.
 4. **Minimal JavaScript** — Datastar is the only JS dependency. If HTML+CSS can do it (`<details>`, `<dialog>`, `:target`, scroll-snap), use HTML+CSS.
 5. **Idiomatic Rust, edition 2024** — see [Idiomatic Rust](#idiomatic-rust). Match over nested `if`, iterators over manual `for` loops, the type system over runtime checks, `?` with `thiserror`/`anyhow` over `.unwrap()`.
@@ -57,7 +58,7 @@ You are an expert in building high-performance, low-cost-to-operate, self-hosted
 7. **Security by default** — Run the [security checklist](references/security-checklist.md) after every code change.
 8. **Graph-first data modeling** — SurrealDB `RELATE`, `->`, `<-` for any real-world relationship. Edges with attributes (role, joined_at, weight, scope) model SaaS domains better than join tables in a relational DB. See [Graph-first data modeling](#graph-first-data-modeling).
 9. **Schemaful data** — All SurrealDB tables `SCHEMAFULL`. Concrete typed structs over `serde_json::Value` / `flexible` shapes. Use flexible storage **only** when the shape is genuinely unknown until runtime (e.g. user-defined custom fields), and document the reason in a comment.
-10. **SurrealDB v3 SDK only** — `surrealdb` Rust crate **v3+** against a v3 server. Use `surrealdb::RecordId` (the SDK type) for every record id. **Never** parse, split, or join id strings; **never** fall back to `Thing` (v2 name) or `String`-typed ids.
+10. **SurrealDB v4 SDK only** — `surrealdb` Rust crate **v4**. Use `surrealdb::types::RecordId` for every record id, build it with `RecordId::new(table, key)`, and derive `SurrealValue` on every struct you send to or read from the database. **Never** parse, split, or join id strings; **never** use `Thing` (v2) or `String`-typed ids.
 11. **Humanize numbers, dates, sizes, durations** in any UI output — see [Humanized output](#humanized-output). Raw `1734892` and `2026-05-08T14:32:11Z` are user-hostile.
 12. **`cargo fmt` + `cargo clippy` after every change** — non-negotiable. See [Quality gate](#quality-gate).
 13. **Use the `frontend-design` skill for visuals** — every page should look distinctive and modern, not like a Bootstrap demo from 2014.
@@ -120,8 +121,8 @@ Before writing custom code, check:
 - **`url` / `percent-encoding`** — URL parsing and escaping.
 - **`slug`** — URL slug generation.
 - **`serde_json` / `serde_urlencoded`** — never hand-parse.
-- **`uuid`** (v7 for time-sortable ids) and `surrealdb::RecordId` for SurrealDB ids.
-- **`chrono`** + **`chrono-humanize`** / **`timeago`** for time math and humanization.
+- **`uuid`** (v7 for time-sortable ids) and `surrealdb::types::RecordId` for SurrealDB ids.
+- **`chrono`** + **`timeago`** for time math and humanization.
 - **`num-format`** / **`thousands`** for `1,234,567` style grouping.
 - **`humansize`** for bytes (`"1.4 MiB"`), **`humantime`** for `Duration`s.
 
@@ -148,7 +149,7 @@ UIs are read by humans. Surface human-friendly formats by default; keep raw valu
 | Integers / counts | `num-format` or `thousands` | `1234567` → `"1,234,567"` |
 | Compact counts | `numformat` / custom helper using `num-format` | `1234` → `"1.2k"`, `2_400_000` → `"2.4M"` |
 | Bytes | `humansize` | `1_572_864` → `"1.5 MiB"` |
-| Relative time | `chrono-humanize` or `timeago` | `now - 24h` → `"a day ago"`, `now + 5min` → `"in 5 minutes"` |
+| Relative time | `timeago` | `now - 24h` → `"a day ago"`, `now + 5min` → `"in 5 minutes"` |
 | Absolute time | `chrono` `format` | use locale-aware tokens, never hand-format |
 | Durations | `humantime` | `Duration::from_secs(125)` → `"2m 5s"` |
 
@@ -210,45 +211,64 @@ project-root/
 │       └── components/        # Reusable includes
 ├── static/
 │   ├── css/main.css           # Single stylesheet preferred
+│   ├── js/datastar.js         # Pinned Datastar v1.0.5 bundle — the only JS file
 │   └── images/
 └── tests/
     └── common/mod.rs          # In-memory SurrealDB setup
 ```
 
-No `static/js/` directory. Datastar is loaded via CDN `<script>` tag.
+`static/js/` holds exactly one file: the pinned Datastar bundle, downloaded from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js`. Datastar's docs recommend self-hosting, it keeps the CSP to `'self'`, and the app still works with no internet access. Never use the npm `@starfederation/datastar` package; it is stuck on a 2025 beta.
 
 ## Required Crates
 
+Verified to compile and pass tests together on 2026-11-30.
+
 ```toml
 [dependencies]
-axum = { version = "0.8", features = ["macros"] }
-tokio = { version = "1", features = ["full"] }
-surrealdb = "3"
-askama = "0.13"
-askama_axum = "0.5"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-jsonwebtoken = "9"
-argon2 = "0.5"
-chrono = { version = "0.4", features = ["serde"] }
-dotenv = "0.15"
 anyhow = "1"
-thiserror = "2"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
-tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip"] }
-uuid = { version = "1", features = ["v7", "serde"] }
+argon2 = "0.6"                        # default features generate the salt (getrandom)
+askama = "0.16"
+askama_web = { version = "0.16", features = ["axum-0.8"] }
+axum = { version = "0.8", features = ["macros"] }
+chrono = { version = "0.4", features = ["serde"] }
+datastar = { version = "0.4", features = ["axum"] }
+dotenvy = "0.15"                      # `dotenv` is unmaintained
 futures = "0.3"
-sysinfo = "0.33"
 humansize = "2"
 humantime = "2"
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }   # or "aws_lc_rs" — exactly one
 num-format = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+surrealdb = "4"                       # default: protocol-ws + rustls
+sysinfo = "0.40"
+thiserror = "2"
+timeago = "0.6"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip", "set-header"] }
+tower_governor = "0.8"                # rate limiting for auth routes
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v7", "serde"] }
 
 [dev-dependencies]
-surrealdb = { version = "3", features = ["kv-mem"] }
-tokio = { version = "1", features = ["full", "test-util"] }
+surrealdb = { version = "4", features = ["kv-mem"] }   # `mem://` for tests; `kv-surrealkv` for embedded on-disk
 ```
+
+```toml
+# .cargo/config.toml — the in-memory SurrealDB engine overflows the default
+# test-thread stack in debug builds (tests hang on multi-statement queries).
+[env]
+RUST_MIN_STACK = "8388608"
+```
+
+Breaking changes to know when upgrading an older project:
+- **jsonwebtoken 12**: you must enable one crypto backend feature (`rust_crypto` or `aws_lc_rs`). Without it the crate still compiles but **panics at runtime** on the first encode/decode. `EncodingKey::from_secret` / `DecodingKey::from_secret` now return `Result`, and empty HMAC keys are rejected.
+- **argon2 0.6**: `hash_password(bytes)` generates the salt itself; `SaltString::generate(&mut OsRng)` is gone. `PasswordHash` lives at `argon2::password_hash::phc::PasswordHash`.
+- **askama 0.16**: `askama_axum` is deprecated. Derive `askama_web::WebTemplate` next to `Template` to return a template straight from a handler.
+- **sysinfo 0.40**: `System::new()` and `Disks::new_with_refreshed_list()` return `Result`; `Disks::list()` is gone (iterate the `Disks` directly).
+- **tower_governor 0.8**: the default per-IP key needs `into_make_service_with_connect_info::<SocketAddr>()` when serving.
 
 Always look for an existing crate before writing custom formatting. Use `env!("CARGO_PKG_VERSION")` for version reporting. Run `cargo audit` regularly.
 
@@ -272,12 +292,12 @@ GET    /healthcheck            # Always present
 
 The server owns all state. Datastar connects user actions to server endpoints returning HTML fragments via SSE.
 
-**Pattern:** User action → `data-on-*` → HTTP request → Axum handler → Askama partial → SSE fragment → DOM swap.
+**Pattern:** User action → `data-on:*` → `@get/@post/...` → Axum handler → Askama partial → SSE `datastar-patch-elements` event → DOM morph (by element id).
 
 See [references/datastar-patterns.md](references/datastar-patterns.md) for complete Datastar integration patterns including SSE helpers, fragment responses, forms, inline editing, and live updates.
 
 **Key rules:**
-- Zero custom JS files — Datastar `data-*` attributes only
+- Zero custom JS files — Datastar `data-*` attributes only, v1 syntax (`data-on:click`, `data-bind:name`, `data-init`, `@post()`). The pre-1.0 forms (`data-on-click`, `data-on-load`, `$$get()`, `datastar-merge-fragments`) no longer exist; never emit them.
 - Server returns HTML fragments, never JSON for UI
 - SSE for all dynamic responses
 - Progressive enhancement — pages work without JS
@@ -285,14 +305,14 @@ See [references/datastar-patterns.md](references/datastar-patterns.md) for compl
 
 ## Models
 
-Use the SurrealDB v3 SDK `RecordId` type directly — **never** manually split, parse, or construct ids with string operations, and **never** use `Thing` (v2 name) or `String` for an id field.
+Use the SurrealDB v4 SDK `RecordId` type directly — **never** manually split, parse, or construct ids with string operations, and **never** use `Thing` (v2 name) or `String` for an id field. Every struct that goes into or comes out of the database derives `SurrealValue` (the SDK's `create`, `select`, `content`, `bind`, and `take` require it); keep serde derives for your own JSON.
 
 ```rust
-use surrealdb::RecordId;            // v3 SDK — top-level re-export
+use surrealdb::types::{RecordId, SurrealValue};   // v4: RecordId is NOT at the crate root
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, SurrealValue)]
 pub struct User {
     pub id: RecordId,
     pub email: String,
@@ -307,7 +327,13 @@ Constructing a `RecordId` from a known table + key is built into the SDK — use
 
 ```rust
 // Good — typed, escapes correctly, round-trips cleanly through the SDK
-let id = RecordId::from_table_key("user", user_id);
+let id = RecordId::new("user", user_key);
+db.select(("user", "alice")).await?;            // tuple form also works for one-offs
+
+// Need it as a string (e.g. a JWT `sub`)? Use the SDK's own SQL form and parser:
+use surrealdb::types::ToSql;
+let s = id.to_sql();                             // "user:alice", "user:`john-doe`"
+let back = RecordId::parse_simple(&s)?;          // round-trips, escaping included
 
 // Bad — manual string surgery, no escaping, breaks on non-ascii / colons
 let id_str = format!("user:{}", user_id);
@@ -329,7 +355,7 @@ pub async fn show(
     claims: Claims,
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
-    let record_id = RecordId::from_table_key("resource", id);
+    let record_id = RecordId::new("resource", id);
     let resource: Option<Resource> = state.db.select(record_id).await?;
     let resource = resource.ok_or(AppError::NotFound)?;
 
@@ -353,7 +379,7 @@ All tables `SCHEMAFULL`. Graph relations over foreign keys. Parameterized querie
 
 ```surql
 DEFINE TABLE user SCHEMAFULL;
-DEFINE FIELD email ON user TYPE string ASSERT string::is::email($value);
+DEFINE FIELD email ON user TYPE string ASSERT string::is_email($value);   -- v4: is_email, not is::email
 DEFINE FIELD name ON user TYPE string ASSERT string::len($value) >= 1;
 DEFINE FIELD password_hash ON user TYPE string;
 DEFINE FIELD created_at ON user TYPE datetime DEFAULT time::now();
@@ -375,9 +401,12 @@ SELECT <-member_of<-user.*, <-member_of.role FROM team:xyz;
 See [references/surrealdb-patterns.md](references/surrealdb-patterns.md) for migrations, testing, and gotchas.
 
 **Gotchas:**
-- **Server and SDK must match major version.** A v3 server with the v2 `surrealdb` crate will fail in subtle ways (different `RecordId` serialization, different error types). Pin `surrealdb = "3"` and re-check after every dependency bump.
-- Use `surrealdb::RecordId` — the v3 top-level re-export — never `surrealdb::sql::Thing` (v2) or hand-built strings.
-- When SurrealDB behaves unexpectedly, check GitHub issues before assuming your code is wrong — v3 evolves quickly.
+- **Upgrade the SDK before the server.** The v4 crate talks to 3.x and 4.x servers; the v3 crate refuses a v4 server.
+- `surrealdb::types::RecordId` + `RecordId::new(table, key)`. There is no `surrealdb::RecordId` at the crate root and no `RecordId::from_table_key` in v3.3+ or v4 — older docs and blog posts are wrong.
+- Derive `SurrealValue` on database structs, or `create`/`select`/`take` won't compile.
+- Row order without `ORDER BY` is no longer guaranteed in v4 — always `ORDER BY` when order matters.
+- RocksDB is gone in v4; use `surrealkv://` for on-disk embedded or server storage.
+- When SurrealDB behaves unexpectedly, check GitHub issues before assuming your code is wrong — v4 is new.
 - Track applied migrations in a `_migrations` table with unique index.
 
 ## Authentication
@@ -398,7 +427,7 @@ Critical rules:
 - Askama auto-escaping — never use `|safe` on user content
 - Verify resource ownership in **every** controller (including fragment endpoints)
 - `.env` in `.gitignore`, `.env-example` committed
-- Security headers: CSP (allow Datastar CDN), HSTS, X-Frame-Options, nosniff
+- Security headers: CSP (`script-src 'self' 'unsafe-eval'` for a self-hosted Datastar, or Datastar CSP mode with a per-request nonce to drop `'unsafe-eval'`), HSTS, X-Frame-Options, nosniff
 - Rate limiting on auth endpoints
 - Argon2 for passwords, JWT with reasonable expiry
 
@@ -424,12 +453,12 @@ Required targets: `dev` (cargo watch), `services` (docker compose up), `build` (
 
 ## Dockerfile
 
-Multi-stage: `rust:bookworm` builder with `build-essential`, `pkg-config`, `libssl-dev` → `gcr.io/distroless/cc-debian12` runtime. Cache dependency builds. See [references/docker.md](references/docker.md).
+Multi-stage: `rust:1.100-trixie` builder → `gcr.io/distroless/cc-debian13` runtime. With `rustls` everywhere (the default for `surrealdb`, and `rust_crypto` for `jsonwebtoken`) no OpenSSL is needed. Cache dependency builds. See [references/docker.md](references/docker.md).
 
 ## .gitignore
 
-Must ignore: `/target/`, `.env`, `surreal-data/`, `*.db`, `rustfs-data/`, `minio-data/`. Commit `Cargo.lock` for binaries.
+Must ignore: `/target/`, `.env`, `surreal-data/`, `*.db`, `rustfs-data/`. Commit `Cargo.lock` for binaries.
 
 ## Testing
 
-All tests use in-memory SurrealDB (`kv-mem` feature). Never hit a running instance. Test authorization (users can't access others' data), input validation, graph traversals, and SSE fragment responses. Use `#[tokio::test]`.
+All tests use in-memory SurrealDB (`kv-mem` feature, `mem://`), with `RUST_MIN_STACK` raised in `.cargo/config.toml` (see [Required Crates](#required-crates)). Never hit a running instance. Test authorization (users can't access others' data), input validation, graph traversals, and SSE fragment responses. Use `#[tokio::test]`.

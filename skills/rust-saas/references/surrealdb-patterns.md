@@ -1,18 +1,27 @@
 # SurrealDB Patterns
 
-> **Always use SurrealDB v3 server with the v3 `surrealdb` Rust SDK.** Do not use the v2 SDK against a v3 server — `RecordId`, errors, and connection APIs all differ.
+> **New projects: SurrealDB 4 server (4.0.1+) with the v4 `surrealdb` Rust SDK.** The v4 SDK also connects to 3.x servers; the v3 SDK refuses a v4 server, so always upgrade the SDK first. Rust snippets below were verified to compile and pass tests on 2026-11-30 against `surrealdb` 4.0.1; SurrealQL was run against the `surrealdb/surrealdb:v4.0.1` image.
 
 ## Connection and State
 
 ```rust
-use surrealdb::engine::any::Any;
-use surrealdb::{RecordId, Surreal};   // v3 — RecordId is at the crate root
+use surrealdb::Surreal;
+use surrealdb::engine::any::{self, Any};
+use surrealdb::types::{RecordId, SurrealValue};   // v4: NOT at the crate root
 
 pub type Db = Surreal<Any>;
 
+#[derive(Clone)]
 pub struct AppState {
-    pub db: Db,
-    pub config: Config,
+    pub db: Db,                // cheap to clone; shares one connection
+    pub config: Arc<Config>,
+}
+
+/// "ws://host:8000" in production, "surrealkv://path" for embedded, "mem://" in tests.
+pub async fn connect(url: &str, ns: &str, database: &str) -> surrealdb::Result<Db> {
+    let db = any::connect(url).await?;
+    db.use_ns(ns).use_db(database).await?;
+    Ok(db)
 }
 ```
 
@@ -22,7 +31,7 @@ pub struct AppState {
 -- db/schema.surql — always represents the current complete schema
 
 DEFINE TABLE user SCHEMAFULL;
-DEFINE FIELD email ON user TYPE string ASSERT string::is::email($value);
+DEFINE FIELD email ON user TYPE string ASSERT string::is_email($value);   -- v4 name
 DEFINE FIELD name ON user TYPE string ASSERT string::len($value) >= 1;
 DEFINE FIELD password_hash ON user TYPE string;
 DEFINE FIELD created_at ON user TYPE datetime DEFAULT time::now();
@@ -92,7 +101,7 @@ FROM $auth_user;
 In Rust, deserialize edges as their own typed struct — never as a stringly-typed map:
 
 ```rust
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, SurrealValue)]
 pub struct MemberOf {
     pub id: RecordId,
     pub r#in: RecordId,        // user
@@ -101,7 +110,7 @@ pub struct MemberOf {
     pub joined_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, SurrealValue)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Owner,
@@ -120,9 +129,13 @@ Migrations are numbered sequentially and are idempotent where possible.
 -- Date: 2024-01-15
 
 DEFINE TABLE user SCHEMAFULL;
-DEFINE FIELD email ON user TYPE string ASSERT string::is::email($value);
+DEFINE FIELD email ON user TYPE string ASSERT string::is_email($value);
 -- ... full initial schema
 ```
+
+Apply migrations with `surreal sql` (see `make db-init` in [docker.md](docker.md)) or `db.query(...)` from the app. Don't use `surreal import` for schema files: in v4 it only accepts exports that begin with `OPTION IMPORT;`, and it skips field processing.
+
+In v4, changing a field's type on a `SCHEMAFULL` table that already holds records may need `ALTER FIELD ... MIGRATE EXISTING ROWS`.
 
 Track applied migrations:
 
@@ -135,56 +148,70 @@ DEFINE INDEX idx_migration_name ON _migrations FIELDS name UNIQUE;
 
 ## Testing with In-Memory Engine
 
+Needs `surrealdb = { version = "4", features = ["kv-mem"] }` in `[dev-dependencies]`, and a bigger test stack in `.cargo/config.toml` (the in-memory engine hangs on multi-statement queries in debug builds otherwise):
+
+```toml
+[env]
+RUST_MIN_STACK = "8388608"
+```
+
 ```rust
 // tests/common/mod.rs
-use surrealdb::engine::any::Any;
-use surrealdb::Surreal;
-
-pub async fn setup_test_db() -> Surreal<Any> {
-    let db = surrealdb::engine::any::connect("mem://")
-        .await
-        .expect("Failed to connect to in-memory SurrealDB");
-
-    db.use_ns("test").use_db("test")
-        .await
-        .expect("Failed to set namespace/database");
-
-    let schema = include_str!("../../db/schema.surql");
-    db.query(schema).await.expect("Failed to apply schema");
-
-    db
+pub async fn setup_test_db() -> anyhow::Result<Db> {
+    let db = connect("mem://", "test", "test").await?;
+    db.query(include_str!("../../db/schema.surql")).await?.check()?;   // .check() surfaces statement errors
+    Ok(db)
 }
 ```
 
 ```rust
+#[derive(Debug, Serialize, Deserialize, SurrealValue)]
+pub struct NewUser { pub email: String }
+
 #[tokio::test]
-async fn test_create_user() {
-    let db = common::setup_test_db().await;
+async fn create_select_and_query_users() -> anyhow::Result<()> {
+    let db = common::setup_test_db().await?;
 
-    let user: Option<User> = db
-        .create("user")
-        .content(CreateUser {
-            email: "test@example.com".into(),
-            name: "Test User".into(),
-            password_hash: "hashed".into(),
-        })
-        .await
-        .expect("Failed to create user");
+    let created: User = db.create("user")
+        .content(NewUser { email: "a@example.com".into() })
+        .await?
+        .expect("created");
+    assert_eq!(created.id.table.as_str(), "user");
 
-    assert!(user.is_some());
-    assert_eq!(user.unwrap().email, "test@example.com");
+    let fetched: Option<User> = db.select(created.id.clone()).await?;
+    assert_eq!(fetched.expect("fetched").email, "a@example.com");
+
+    let mut res = db
+        .query("SELECT * FROM user WHERE email = $email LIMIT 1")
+        .bind(("email", "a@example.com".to_owned()))
+        .await?;
+    let found: Option<User> = res.take(0)?;
+    assert_eq!(found.expect("found").id, created.id);
+
+    // ASSERT is enforced by the database
+    let bad: surrealdb::Result<Option<User>> =
+        db.create("user").content(NewUser { email: "not-an-email".into() }).await;
+    assert!(bad.is_err());
+    Ok(())
 }
 ```
 
 ## RecordId — Use the SDK Type, Always
 
-The v3 SDK exposes `surrealdb::RecordId` at the crate root. Use it everywhere a record id appears: model fields, function arguments, query parameters. Never substitute `String`, never reach for the v2 `Thing` name, never split/join id strings yourself.
+The v4 SDK exposes the id type as `surrealdb::types::RecordId` (there is no `surrealdb::RecordId` at the crate root, and no `RecordId::from_table_key`). Use it everywhere a record id appears: model fields, function arguments, query parameters. Never substitute `String`, never reach for the v2 `Thing` name, never split/join id strings yourself.
 
 ```rust
-use surrealdb::RecordId;
+use surrealdb::types::{RecordId, ToSql};
 
 // Build from a known table + key — no formatting, no escaping bugs
-let id = RecordId::from_table_key("user", user_key);
+let id = RecordId::new("user", user_key);
+let user: Option<User> = db.select(("user", "alice")).await?;   // tuple form for one-offs
+
+// Fields are public: id.table, id.key (RecordIdKey::String / Number / Uuid / Array / ...)
+// RecordId has no Display impl in v4. When you need a string (JWT `sub`, URLs),
+// use the SDK's SQL form and parser, which handle escaping:
+let s = id.to_sql();                          // "user:alice", "user:`john-doe`"
+let back = RecordId::parse_simple(&s)?;       // == id
 
 // Pass through a query as a parameter — bound, escaped, typed
 let mut res = db
@@ -205,9 +232,10 @@ Anti-patterns (do not do these):
 let s = format!("user:{}", key);
 let (table, key) = s.split_once(':').unwrap();
 
-// ❌ v2 import path — won't even compile against the v3 SDK in some setups
-//    and signals a mental model stuck on the old crate.
+// ❌ Old import paths and constructors — none of these exist in the v4 SDK.
 use surrealdb::sql::Thing;
+use surrealdb::RecordId;
+let id = RecordId::from_table_key("user", key);
 
 // ❌ Storing ids as `String` on your structs to "make serde easier".
 pub struct User { pub id: String, /* ... */ }
@@ -216,20 +244,34 @@ pub struct User { pub id: String, /* ... */ }
 ## Rules
 
 - **Always `SCHEMAFULL`** — no schemaless tables. Concrete typed structs over flexible maps unless the shape is genuinely user-defined at runtime (and document why in a comment).
-- **Use `surrealdb::RecordId`** everywhere — never `String`, never `Thing`, never string parsing.
+- **Use `surrealdb::types::RecordId`** everywhere — never `String`, never `Thing`, never string parsing. Derive `SurrealValue` on every struct and enum that crosses the SDK boundary.
 - **Graph relations** for any entity relationship — prefer `RELATE` and edges-with-attributes over foreign-key fields.
 - **Use `ASSERT`** for field validation at the database level.
 - **Use `DEFAULT` and `VALUE`** for auto-populated fields like timestamps.
 - **Use `DEFINE INDEX ... UNIQUE`** for uniqueness constraints.
 - **Use parameterized queries** (`.bind(("name", value))`) — never interpolate user input into SurrealQL strings.
 - **Test with in-memory engine** (`kv-mem` feature) — never hit a real database in tests.
-- **Pin the SDK to the server major version** — v3 server ⇒ `surrealdb = "3"`. Re-verify after any dep bump.
-- **When SurrealDB behaves unexpectedly**, search GitHub issues before assuming your code is wrong — v3 evolves quickly.
+- **SDK first, then server** — `surrealdb = "4"` works against 3.x and 4.x servers; never run a v3 SDK against a v4 server. Re-verify after any dep bump.
+- **Always `ORDER BY`** when order matters — v4 no longer guarantees row order without it.
+- **When SurrealDB behaves unexpectedly**, search GitHub issues before assuming your code is wrong — v4 is new.
 
 ## Gotchas
 
-- **v2 vs v3 SDK divergence** — `Thing` is gone, `RecordId` lives at the crate root, errors and `query().take(...)` semantics changed. Always verify against v3 docs and source, not older blog posts.
+- **SDK path churn** — `Thing` (v2) is gone, and `RecordId` lives in `surrealdb::types` (not the crate root) with `RecordId::new`. Many blog posts and even older versions of this skill say otherwise. Verify against the v4 source/docs.
+- **`SurrealValue` derive is required** — serde alone no longer satisfies `create`/`select`/`take`/`bind`.
+- **`string::is::email` → `string::is_email`** — v4 rejects the old `::is::` names with a "did you mean" error. Check other `::is::` validators the same way.
+- **Record ids from strings must be whole ids** — `type::record("user:john-doe")` errors in v4 (3.x silently returned `user:john`). Prefer `RecordId::new`.
+- **A record id on a table that doesn't exist is an error** in v4, and writing to an undefined table needs `DEFINE TABLE` permission.
+- **RocksDB is removed** — use `surrealkv://` (embedded or server). Existing RocksDB data is converted on first v4 start, which needs room for two copies.
 - **`SCHEMAFULL` silently drops undeclared fields** — declare every field your struct serializes.
 - **`VALUE` runs on every update** (good for `updated_at`); **`DEFAULT` runs only on insert** when the field is missing.
 - **Graph relation tables (`TYPE RELATION`) require both `FROM` and `TO` type constraints** — without them, queries that look right will silently return nothing.
 - **`r#in` is the inbound field on edges** — Rust keyword escape is required (`pub r#in: RecordId`).
+
+## Upgrading from 3.x
+
+- SurrealDB 4.0 is GA and recommended for **new** projects. For existing production 3.x databases the vendor recommends waiting for **4.1**, which brings better upgrade tooling; the 4.0 in-place upgrade is experimental and one-way.
+- Order: move to the latest 3.3 → take and verify a `surreal export` → upgrade the Rust SDK to v4 (it still talks to 3.3) → start the first 4.0 node with `SURREAL_EXPERIMENTAL_UPGRADE_FROM_3X=true` (embedded: the `experimental_upgrade_from_3x` datastore option) → `REBUILD INDEX` for full-text, HNSW with `JACCARD`/`PEARSON`, and similar indexes.
+- Bearer tokens issued before the upgrade are rejected; users must sign in again. `DEFINE ACCESS` keys aren't restored from exports and must be re-defined.
+- Rollback = restore the export into 3.3. Writes made on 4.0 are lost.
+- Sources: https://surrealdb.com/releases/4.0 and https://surrealdb.com/docs/build/migrating/from-old-surrealdb-versions/3x-to-4x
